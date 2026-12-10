@@ -1,0 +1,344 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D Math Hunter</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#17271c;font-family:Arial}
+canvas{display:block}
+#hud{position:fixed;top:12px;left:12px;z-index:3;
+background:#10251ddd;color:white;padding:12px;border-radius:12px;line-height:1.8}
+#help{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);
+background:#10251ddd;color:white;padding:10px;border-radius:9px;
+z-index:3;text-align:center;width:max-content;max-width:95%}
+#crosshair{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+color:white;font-size:28px;pointer-events:none;z-index:2}
+#start,#math{position:fixed;inset:0;z-index:5;display:flex;
+align-items:center;justify-content:center;background:#07130dee;
+padding:15px;color:white;text-align:center}
+.panel{background:#25452f;padding:25px;border-radius:16px;
+border:2px solid #a2c779;width:min(420px,100%)}
+h1,h2{color:#d5f5a2}
+button{border:0;border-radius:8px;background:#b5dc83;
+padding:12px 18px;margin:7px;font-size:16px;font-weight:bold;cursor:pointer}
+input{width:100%;padding:13px;font-size:20px;text-align:center;border-radius:8px;border:0}
+#question{font-size:25px;margin:22px 0}
+#message{min-height:30px;color:#ffe58a}
+#mobile{display:none;position:fixed;bottom:65px;right:12px;z-index:4;
+grid-template-columns:repeat(3,48px);gap:5px}
+#mobile button{margin:0;padding:12px 3px}
+@media(pointer:coarse){#mobile{display:grid}}
+</style>
+</head>
+<body>
+
+<div id="start">
+ <div class="panel">
+  <h1>🌲 MATH HUNTER</h1>
+  <h3>3D WILDERNESS ADVENTURE</h3>
+  <p>Explore the forest and photograph wildlife!</p>
+  <p>Solve 7th-grade math questions to earn camera shots.</p>
+  <button onclick="startGame()">START GAME</button>
+ </div>
+</div>
+
+<div id="hud">
+ <b>🌲 MATH HUNTER</b><br>
+ ⭐ Score: <span id="score">0</span><br>
+ 📸 Camera shots: <span id="ammo">0</span><br>
+ 🦌 Photos: <span id="found">0</span>/8<br>
+ <button onclick="showMath()">SOLVE MATH +3</button>
+</div>
+
+<div id="crosshair">+</div>
+<div id="help">WASD: Move | Click GAME to capture mouse | Move mouse: Look | Left click: Photo | ESC: Release mouse</div>
+
+<div id="mobile">
+ <button onclick="move('KeyW')">▲</button>
+ <button onclick="move('KeyW')">↑</button>
+ <button onclick="move('KeyW')">▲</button>
+ <button onclick="move('KeyA')">◀</button>
+ <button onclick="move('KeyS')">▼</button>
+ <button onclick="move('KeyD')">▶</button>
+ <button onclick="takePhoto()">📸 PHOTO</button>
+</div>
+
+<div id="math" style="display:none">
+ <div class="panel">
+  <h2>🧠 MATH CHALLENGE</h2>
+  <p>Combine like terms to earn 3 camera shots!</p>
+  <div id="question"></div>
+  <input id="answer" placeholder="Example: 7x + 5">
+  <button onclick="checkAnswer()">SUBMIT ANSWER</button>
+  <div id="message"></div>
+  <button onclick="closeMath()">RETURN TO FOREST</button>
+ </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+let scene,camera,renderer;
+let animals=[],keys={};
+let score=0,ammo=0,found=0;
+let yaw=0,pitch=0,started=false,question;
+let mathOpen=false,isLooking=false;
+
+function startGame(){
+ if(!window.THREE){alert("3D engine failed to load. Check internet.");return}
+ document.getElementById("start").style.display="none";
+ if(!scene)init();
+ started=true;
+ showMath();
+}
+
+function init(){
+ scene=new THREE.Scene();
+ scene.background=new THREE.Color(0x91b7c5);
+ scene.fog=new THREE.Fog(0x91b7c5,25,100);
+
+ camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,300);
+ camera.position.set(0,2,8);
+
+ renderer=new THREE.WebGLRenderer({antialias:true});
+ renderer.setSize(innerWidth,innerHeight);
+ renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+ renderer.shadowMap.enabled=true;
+ document.body.appendChild(renderer.domElement);
+
+ scene.add(new THREE.HemisphereLight(0xd8ecff,0x34452b,2));
+
+ const sun=new THREE.DirectionalLight(0xffe7bd,2);
+ sun.position.set(-20,40,15);
+ sun.castShadow=true;
+ scene.add(sun);
+
+ const ground=new THREE.Mesh(
+  new THREE.PlaneGeometry(220,220),
+  new THREE.MeshStandardMaterial({color:0x385b35})
+ );
+ ground.rotation.x=-Math.PI/2;
+ ground.receiveShadow=true;
+ scene.add(ground);
+
+ const bark=new THREE.MeshStandardMaterial({color:0x59402b});
+ const foliage=[
+  new THREE.MeshStandardMaterial({color:0x244a2b}),
+  new THREE.MeshStandardMaterial({color:0x315c30}),
+  new THREE.MeshStandardMaterial({color:0x416b37})
+ ];
+
+ for(let i=0;i<170;i++){
+  let x=(Math.random()-.5)*95,z=-Math.random()*110+15;
+  if(Math.abs(x)<5&&z>-20)continue;
+  let height=5+Math.random()*4;
+  let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.25,.4,height*.45,8),bark);
+  trunk.position.set(x,height*.22,z);
+  scene.add(trunk);
+  for(let j=0;j<3;j++){
+   let leaves=new THREE.Mesh(new THREE.ConeGeometry(2.3-j*.3,3.5,8),foliage[Math.floor(Math.random()*3)]);
+   leaves.position.set(x,height*.35+j*1.6,z);
+   scene.add(leaves);
+  }
+ }
+
+ let rockMat=new THREE.MeshStandardMaterial({color:0x77796d});
+ for(let i=0;i<45;i++){
+  let rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.5+Math.random(),1),rockMat);
+  rock.position.set((Math.random()-.5)*65,.3,-Math.random()*100);
+  scene.add(rock);
+ }
+
+ const species=[
+  ["Deer",0x986b43],["Fox",0xb95c29],
+  ["Rabbit",0xc6bca4],["Deer",0x79563b],
+  ["Fox",0xb95c29],["Rabbit",0xc6bca4],
+  ["Deer",0x986b43],["Fox",0xb95c29]
+ ];
+
+ species.forEach((s,i)=>{
+  const animal=new THREE.Group();
+  const mat=new THREE.MeshStandardMaterial({color:s[1]});
+
+  const body=new THREE.Mesh(new THREE.SphereGeometry(.65,16,12),mat);
+  body.scale.set(1.35,.8,.8);
+  body.position.y=.95;
+  animal.add(body);
+
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.35,16,12),mat);
+  head.position.set(0,1.55,.7);
+  animal.add(head);
+
+  const nose=new THREE.Mesh(new THREE.SphereGeometry(.12,8,8),
+   new THREE.MeshStandardMaterial({color:0x211a16}));
+  nose.position.set(0,1.48,1.02);
+  animal.add(nose);
+
+  for(let j=-1;j<=1;j+=2){
+   let leg=new THREE.Mesh(new THREE.CylinderGeometry(.09,.11,.7,8),mat);
+   leg.position.set(j*.35,.42,.25);
+   animal.add(leg);
+  }
+
+  if(s[0]==="Deer"){
+   for(let j=-1;j<=1;j+=2){
+    let antler=new THREE.Mesh(new THREE.CylinderGeometry(.035,.07,.65,6),
+     new THREE.MeshStandardMaterial({color:0xd5bd8b}));
+    antler.position.set(j*.22,2,.65);
+    animal.add(antler);
+   }
+  }
+
+  animal.position.set((Math.random()-.5)*35,0,-12-i*10);
+  animal.userData.phase=Math.random()*6;
+  animal.userData.home=animal.position.x;
+  animal.traverse(o=>{if(o.isMesh)o.castShadow=true});
+  scene.add(animal);
+  animals.push(animal);
+ });
+
+ // Mouse look: pointer lock only activates when the player clicks the scene.
+ renderer.domElement.addEventListener("click",()=>{
+  if(started&&!mathOpen&&!isLooking){
+   renderer.domElement.requestPointerLock();
+  }
+ });
+
+ document.addEventListener("pointerlockchange",()=>{
+  isLooking=document.pointerLockElement===renderer.domElement;
+ });
+
+ // Look around smoothly with the mouse.
+ document.addEventListener("mousemove",e=>{
+  if(!isLooking||mathOpen)return;
+  yaw-=e.movementX*.003;
+  pitch-=e.movementY*.003;
+  pitch=Math.max(-1.45,Math.min(1.45,pitch));
+ });
+
+ document.addEventListener("keydown",e=>{
+  keys[e.code]=true;
+ });
+ document.addEventListener("keyup",e=>{
+  keys[e.code]=false;
+ });
+
+ // Take photos only while mouse is captured.
+ document.addEventListener("mousedown",e=>{
+  if(e.button===0&&started&&!mathOpen&&isLooking)takePhoto();
+ });
+
+ animate();
+}
+
+function move(code){
+ keys[code]=true;
+ setTimeout(()=>keys[code]=false,180);
+}
+
+function showMath(){
+ if(!started)return;
+ mathOpen=true;
+ document.exitPointerLock?.();
+ document.getElementById("math").style.display="flex";
+ document.getElementById("message").textContent="";
+ document.getElementById("answer").value="";
+
+ const a=Math.floor(Math.random()*8)+2;
+ const b=Math.floor(Math.random()*8)+2;
+ const c=Math.floor(Math.random()*8)+2;
+ const d=Math.floor(Math.random()*8)+2;
+ const type=Math.floor(Math.random()*3);
+
+ if(type===0)question={text:`${a}x + ${b}x = ?`,answer:`${a+b}x`};
+ else if(type===1)question={text:`${a}y + ${b}y - ${c}y = ?`,answer:`${a+b-c}y`};
+ else question={text:`${a}x + ${b} + ${c}x + ${d} = ?`,answer:`${a+c}x + ${b+d}`};
+
+ document.getElementById("question").textContent=question.text;
+}
+
+function normalize(s){return s.toLowerCase().replace(/\s/g,"").replace(/^\+/,"")}
+
+function checkAnswer(){
+ const answer=normalize(document.getElementById("answer").value);
+ if(answer===normalize(question.answer)){
+  ammo+=3;
+  updateHUD();
+  document.getElementById("message").textContent="Correct! You earned 3 camera shots!";
+  setTimeout(closeMath,1000);
+ }else{
+  document.getElementById("message").textContent="Try again! Combine x terms and numbers separately.";
+ }
+}
+
+function closeMath(){
+ mathOpen=false;
+ document.getElementById("math").style.display="none";
+}
+
+function takePhoto(){
+ if(mathOpen)return;
+ if(ammo<=0){showMath();return}
+ const ray=new THREE.Raycaster();
+ ray.setFromCamera(new THREE.Vector2(0,0),camera);
+ let meshes=[];
+ animals.forEach(a=>a.traverse(o=>{if(o.isMesh)meshes.push(o)}));
+ const hits=ray.intersectObjects(meshes);
+ ammo--;
+
+ if(hits.length){
+  let animal=hits[0].object;
+  while(animal.parent&&!animals.includes(animal))animal=animal.parent;
+  if(animals.includes(animal)){
+   scene.remove(animal);
+   animals.splice(animals.indexOf(animal),1);
+   found++;
+   score+=100;
+   if(found===8)setTimeout(()=>alert("🏆 FOREST MASTER! Score: "+score),100);
+  }
+ }
+ updateHUD();
+}
+
+function updateHUD(){
+ document.getElementById("score").textContent=score;
+ document.getElementById("ammo").textContent=ammo;
+ document.getElementById("found").textContent=found;
+}
+
+function animate(){
+ requestAnimationFrame(animate);
+ if(!scene)return;
+ const speed=.13;
+ const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+ const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+
+ if(keys.KeyW)camera.position.addScaledVector(forward,speed);
+ if(keys.KeyS)camera.position.addScaledVector(forward,-speed);
+ if(keys.KeyA)camera.position.addScaledVector(right,-speed);
+ if(keys.KeyD)camera.position.addScaledVector(right,speed);
+
+ camera.position.x=Math.max(-48,Math.min(48,camera.position.x));
+ camera.position.z=Math.max(-108,Math.min(15,camera.position.z));
+
+ camera.rotation.order="YXZ";
+ camera.rotation.y=yaw;
+ camera.rotation.x=pitch;
+
+ animals.forEach(a=>{
+  a.position.x=a.userData.home+Math.sin(Date.now()*.0006+a.userData.phase)*.6;
+ });
+ renderer.render(scene,camera);
+}
+
+window.addEventListener("resize",()=>{
+ if(!camera||!renderer)return;
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
